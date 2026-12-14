@@ -1,23 +1,16 @@
 # 🫓 Smart Roti Maker: firmware design showcase
 
-An automated roti-making machine controlled by an **STM32F103C8** (real-time control) and an **ESP32** (connected side), talking over **USART1**.
+An automated roti-making machine controlled by an **STM32G0** microcontroller (real-time control) and an **ESP32** (display and connectivity), linked over **UART**.
 
 > **Note:** this machine was built as part of my professional work. The production source code, schematics and company-specific details are proprietary and are **not** published here. This repo documents the **architecture and engineering approach**. The code in `examples/` is a small, generic example written from scratch for illustration.
 
-**My role:** embedded firmware (STM32 + ESP32 side), motor control, hardware bring-up.
+**My role:** embedded firmware, motor control, hardware bring-up.
 
 ---
 
-## System architecture
+## System overview
 
-```mermaid
-flowchart LR
-    ESP[ESP32<br/>connectivity and UI] <-->|USART1| MCU[STM32F103C8<br/>real-time control]
-    SW[Reed switches<br/>active-LOW] --> MCU
-    MCU -->|STEP / DIR| DRV[Stepper drivers<br/>TB6600 · DRV8825 · A4988]
-    DRV --> MOT[NEMA23 + 2x NEMA17]
-    MCU --> OUT[Other actuators]
-```
+![Roti maker system overview](docs/system_overview.svg)
 
 ## Process sequence
 
@@ -38,11 +31,11 @@ stateDiagram-v2
 
 | Problem | Approach |
 |---|---|
-| Several motors must home at the same time without blocking | Non-blocking state machine with per-axis state and microsecond timing (TIM2) |
+| Several motors must home at the same time without blocking | Non-blocking state machine with per-axis state and microsecond timing |
 | Super-loop became hard to extend and reason about | Moved to **FreeRTOS (CMSIS-RTOS v2)**: 4 tasks, event flags, a message queue |
-| Talking to the ESP32 reliably | Dedicated UART link (USART1) with a message-based protocol |
+| Keeping the controller and the UI/connectivity side separate | Dedicated UART link between the STM32 and the ESP32 |
 | Detecting end positions | Reed switches read as active-LOW with pull-ups |
-| Wrong motor current or wiring on stepper drivers | Systematic bring-up: current-limit calculation, coil wiring check, STEP pulse verification on a scope |
+| Wrong motor current or wiring on stepper drivers | Systematic bring-up: current-limit calculation, coil wiring check, STEP pulse verification |
 | Pin conflicts and build errors across driver files | Schematic-driven pin assignment review and modular driver layout |
 
 ## What I learned
@@ -55,8 +48,8 @@ stateDiagram-v2
 
 ```text
 README.md                         this overview
+docs/system_overview.svg          high-level system diagram
 examples/homing_state_machine.c   generic non-blocking multi-axis homing example
-docs/                             (optional) diagrams or photos that are cleared for public use
 ```
 
 ## Status
