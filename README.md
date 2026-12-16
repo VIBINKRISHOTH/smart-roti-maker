@@ -1,10 +1,10 @@
-# 🫓 Smart Roti Maker: firmware design showcase
+# 🫓 Smart Kitchen Bot (Roti Maker): firmware design showcase
 
-An automated roti-making machine controlled by an **STM32G0** microcontroller (real-time control) and an **ESP32** (display and connectivity), linked over **UART**.
+A fully automated roti-making machine. An **STM32G071RB** is the main controller, and an **ESP32** handles the display, UI and connectivity over **UART**. The machine is currently in its **pilot run**.
 
 > **Note:** this machine was built as part of my professional work. The production source code, schematics and company-specific details are proprietary and are **not** published here. This repo documents the **architecture and engineering approach**. The code in `examples/` is a small, generic example written from scratch for illustration.
 
-**My role:** embedded firmware, motor control, hardware bring-up.
+**My role:** I own the STM32 firmware, including the bootloader, sequence control, safety interlocks and motor drivers.
 
 ---
 
@@ -12,46 +12,53 @@ An automated roti-making machine controlled by an **STM32G0** microcontroller (r
 
 ![Roti maker system overview](docs/system_overview.svg)
 
-## Process sequence
+## Results
+
+| What | Result |
+|---|---|
+| Cycle time | **60 seconds** per roti |
+| Safety stop response | **20 ms**, verified |
+| Hardware integrated | **10+** sensors, motors and actuators |
+| Firmware updates | Over the air (OTA), no physical reprogramming |
+| Status | Pilot run |
+
+## How the firmware is organised
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Homing: power on
-    Homing --> Flour: all axes homed
-    Flour --> WaterOil
-    WaterOil --> Mixer
-    Mixer --> Tilt
-    Tilt --> Linear
-    Linear --> Presser
-    Presser --> Return
-    Return --> [*]: roti done
+flowchart LR
+    T[1 ms timer tick] --> S[Scheduler]
+    S --> A[Section A<br/>flour dispense to flip]
+    S --> B[Section B<br/>linear press, heat and fan]
+    A <-->|flag handshake| B
+    S --> SAFE[Safety interlocks]
+    SAFE -->|fault| STOP[Stop actuators]
 ```
 
 ## Firmware design decisions
 
 | Problem | Approach |
 |---|---|
-| Several motors must home at the same time without blocking | Non-blocking state machine with per-axis state and microsecond timing |
-| Super-loop became hard to extend and reason about | Moved to **FreeRTOS (CMSIS-RTOS v2)**: 4 tasks, event flags, a message queue |
-| Keeping the controller and the UI/connectivity side separate | Dedicated UART link between the STM32 and the ESP32 |
-| Detecting end positions | Reed switches read as active-LOW with pull-ups |
-| Wrong motor current or wiring on stepper drivers | Systematic bring-up: current-limit calculation, coil wiring check, STEP pulse verification |
-| Pin conflicts and build errors across driver files | Schematic-driven pin assignment review and modular driver layout |
+| Two mechanical sections must run in parallel | A **2-state sequence controller** on a **1 ms timer scheduler**, with flag and interrupt-driven synchronisation |
+| Race conditions between the two sections | **Flag-based handshake** between the state machines |
+| Updating machines without opening them | A **bootloader with OTA updates** for the STM32G071RB |
+| Protecting the machine and the user | Safety interlocks: over-temperature cutoff (MF58 thermistor), overcurrent trip (ACS712) and actuator overtravel prevention, with a verified 20 ms stop response |
+| Keeping the controller and the UI separate | The ESP32 handles display, UI and connectivity, linked to the STM32 by a **UART protocol I defined** |
+| Driving different motors and sensing the process | TB6600 and DRV8871 motor drivers, an MF58 thermistor for heat control, a 5 kg load cell, and the ACS712 20 A sensor for overload protection |
+| Checking the timing is really right | Oscilloscope-level timing verification |
 
 ## What I learned
 
-- A non-blocking design is much easier to debug than delays scattered through the code.
-- RTOS primitives (event flags, queues) keep modules decoupled, but only if task responsibilities are drawn clearly first.
-- Most "firmware bugs" in motor control turn out to be wiring, current limit or pin-assignment issues. Verify the hardware first.
+- Parallel sections need explicit synchronisation. Flags and handshakes turned vague race conditions into something I could reason about.
+- Safety logic must run on every tick, before anything else, so a fault always wins.
 
 ## Repo contents
 
 ```text
-README.md                         this overview
-docs/system_overview.svg          high-level system diagram
-examples/homing_state_machine.c   generic non-blocking multi-axis homing example
+README.md                       this overview
+docs/system_overview.svg        high-level system diagram
+examples/timer_scheduler.c      generic example: 1 ms scheduler, two parallel state machines, safety check
 ```
 
 ## Status
 
-Delivered as part of my professional work. This repo is a portfolio write-up.
+In pilot run as part of my professional work. This repo is a portfolio write-up.
